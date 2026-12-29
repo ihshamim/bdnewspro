@@ -437,7 +437,7 @@ const locales = [
   [/\p{Script=Bengali}/u, "bn-BD"],
   [/\p{Script=Devanagari}/u, "hi-IN"],
   [/\p{Script=Hiragana}|\p{Script=Katakana}/u, "ja-JP"],
-  [/\p{Script=Han}/u, "zh-CN"],
+  [/\p{Script=Han}/u, "zh-TW"],
   [/\p{Script=Arabic}/u, "ar-EG"],
   [/\p{Script=Cyrillic}/u, "ru-RU"],
   [/\p{Script=Hangul}/u, "ko-KR"],
@@ -477,6 +477,33 @@ function searchUrl(term, locale, rss) {
 const words = [
   "বাংলাদেশ bangladesh bangla बांग्लादेश بنغلاديش 孟加拉国 バングラデシュ",
   "ঢাকা dhaka ढाका دكا ダッカ",
+  "টোকিও tokyo 東京",
+  "জাপান japan 日本",
+  "প্যারিস paris パリ",
+  "লন্ডন london ロンドン",
+  "দিল্লি delhi दिल्ली",
+  "ইউরোপ europe ইউরোপীয়",
+  "রাশিয়া russia россия",
+  "ইউক্রেন ukraine украина",
+  "দুবাই dubai دبي",
+  "কাতার qatar قطر",
+  "বাজার market markets",
+  "তেল oil نفط",
+  "অস্ট্রেলিয়া australia",
+  "ইসরায়েল ইসরাইল israel إسرائيل",
+  "কম্পিউটার computer",
+  "গুগল google",
+  "ফেসবুক facebook",
+  "আইফোন iphone",
+  "এআই ai",
+  "মোবাইল mobile smartphone",
+  "ইন্টারনেট internet",
+  "বৃষ্টি rain",
+  "ব্যাংক bank",
+  "পরীক্ষা exam",
+  "ট্রাম্প trump",
+  "হাসিনা hasina",
+  "মোদি modi मोदी",
   "চট্টগ্রাম chattogram chittagong",
   "ভারত india भारत الهند 印度 インド",
   "পাকিস্তান pakistan",
@@ -528,7 +555,11 @@ function localMatches(data, term) {
     Object.values(data)
       .flatMap((b) => b.rows || [])
       .filter((row) => {
-        const title = fold(row.title);
+        const title = fold(
+          row.source && row.title.endsWith(" - " + row.source)
+            ? row.title.slice(0, -row.source.length - 3)
+            : row.title.replace(/ - [^-]+$/, ""),
+        );
         return sets.every((set) =>
           set.some((w) =>
             /^[a-z0-9]+$/.test(w)
@@ -554,8 +585,26 @@ async function searchNews(term, controller) {
   external.href = searchUrl(term, locale, false);
   external.hidden = false;
   $("#reset").hidden = false;
-  const local = getSnapshot().then((data) => localMatches(data, term));
-  const deadline = setTimeout(() => controller.abort(), 11000);
+  const local = getSnapshot().then((data) => {
+    const preferred = data["edition_" + locale];
+    if ($("#language").value) {
+      const filtered = Object.fromEntries(
+        Object.entries(data).filter(([k]) =>
+          locale === "bn-BD"
+            ? !k.startsWith("edition_")
+            : locale === "en-US"
+              ? k === "edition_en-US" || /^edition_[A-Z]+$/.test(k)
+              : k === "edition_" + locale,
+        ),
+      );
+      return localMatches(filtered, term);
+    }
+    const result = localMatches(data, term);
+    return preferred
+      ? unique([...localMatches({ preferred }, term), ...result])
+      : result;
+  });
+  const deadline = setTimeout(() => controller.abort(), 7500);
   let remote = [],
     matches = [],
     complete = false;
@@ -564,6 +613,7 @@ async function searchNews(term, controller) {
     if (done()) return;
     const combined = unique([...remote, ...matches]);
     if (combined.length) {
+      notice.textContent = "";
       render({ items: combined, at: Date.now() });
       $("#stamp").textContent = remote.length ? "অনুসন্ধানের ফল" : "সংরক্ষিত খবর";
     }

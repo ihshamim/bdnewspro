@@ -11,6 +11,14 @@ import xml.etree.ElementTree as ET
 
 urls = dict(re.findall(r'(\w+):\s*"(https://news.google.com/rss[^"]+)"', pathlib.Path('app.js').read_text().split('const $')[0]))
 assert len(urls) == 15
+# Public editions only. User searches are never persisted by the workflow.
+for locale in "en-US hi-IN ar-EG ur-PK es-ES fr-FR de-DE it-IT pt-BR ja-JP ko-KR zh-TW ru-RU tr-TR id-ID ta-IN th-TH".split():
+    lang, region = locale.split("-")
+    if lang == "zh":
+        lang = locale
+    urls["edition_"+locale] = f"https://news.google.com/rss?hl={lang}&gl={region}&ceid={region}:{lang}"
+for topic in ("WORLD","BUSINESS","TECHNOLOGY","SPORTS","SCIENCE","HEALTH","ENTERTAINMENT"):
+    urls["edition_"+topic] = f"https://news.google.com/rss/headlines/section/topic/{topic}?hl=en&gl=US&ceid=US:en"
 out = pathlib.Path('news.json')
 news = json.loads(out.read_text()) if out.exists() else {}
 
@@ -18,7 +26,10 @@ def collect(key):
     url = urllib.parse.quote(urls[key], safe=':/?&=+')
     with urllib.request.urlopen(url, timeout=14) as response:
         xml = response.read(4000000)
-    return parse(xml)
+    batch = parse(xml)
+    if key.startswith("edition_"):
+        batch["rows"] = batch["rows"][:40]
+    return batch
 
 def parse(xml):
     rows = []
