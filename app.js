@@ -264,7 +264,7 @@ async function request(prefix, url, signal) {
     );
   }
   const items = normalize(rows);
-  if (rows.length && !items.length) throw Error("Invalid entries");
+  if (!items.length && (rows.length || !query)) throw Error("Invalid entries");
   return items;
 }
 const proxies = [
@@ -280,11 +280,17 @@ async function retrieve(url, signal) {
     return request(prefix, url, signal);
   });
   if (category === "national" && !query) {
-    attempts.push((async () => {
-      await new Promise(resolve => setTimeout(resolve, 2200));
-      if (signal.aborted) throw Error("Cancelled");
-      return request(proxies[0], "https://news.google.com/rss/headlines/section/geo/BD?hl=bn&gl=BD&ceid=BD:bn", signal);
-    })());
+    attempts.push(
+      (async () => {
+        await new Promise((resolve) => setTimeout(resolve, 2200));
+        if (signal.aborted) throw Error("Cancelled");
+        return request(
+          proxies[0],
+          "https://news.google.com/rss/headlines/section/geo/BD?hl=bn&gl=BD&ceid=BD:bn",
+          signal,
+        );
+      })(),
+    );
   }
   return Promise.any(attempts);
 }
@@ -333,6 +339,45 @@ $("form").onsubmit = (e) => {
   load();
 };
 $("#refresh").onclick = () => load(true);
+let snapshot,
+  snapshotTime = 0;
+async function readSnapshot(path) {
+  const res = await fetch(path, {
+    signal: AbortSignal.timeout(6500),
+    cache: "no-cache",
+  });
+  if (!res.ok) throw Error("No snapshot");
+  const content = await res.json();
+  if (!content.general?.rows?.length) throw Error("Invalid feed");
+  return content;
+}
+function getSnapshot() {
+  if (!snapshot || Date.now() - snapshotTime > 300000) {
+    snapshotTime = Date.now();
+    snapshot = readSnapshot(
+      "https://raw.githubusercontent.com/ihshamim/bdnewspro/news-cache/news.json",
+    )
+      .catch(() => readSnapshot("./news.json"))
+      .catch(() => {
+        snapshot = null;
+        return {};
+      });
+  }
+  return snapshot;
+}
+function fromSnapshot(data, id, term) {
+  const block = data[id];
+  if (!block?.rows?.length) return null;
+  let rows = block.rows;
+  if (term) {
+    rows = Object.values(data)
+      .flatMap((b) => b.rows)
+      .filter((row) => row.title.toLowerCase().includes(term.toLowerCase()));
+  }
+  const items = normalize(rows);
+  return items.length ? { at: block.at, items } : null;
+}
+
 async function load(force = false) {
   active?.abort();
   const controller = (active = new AbortController());
@@ -368,6 +413,23 @@ async function load(force = false) {
   }
   feed.setAttribute("aria-busy", "true");
   notice.textContent = articles.length ? "নতুন খবর খোঁজা হচ্ছে…" : "খবর লোড হচ্ছে…";
+  const saved = getSnapshot();
+  if (!query && !force) {
+    const data = fromSnapshot(await saved, category, "");
+    if (active !== controller) return;
+    if (data && (!articles.length || data.at > cache.at)) {
+      render(data);
+      if (Date.now() - data.at < 5400000) {
+        notice.textContent = "";
+        feed.setAttribute("aria-busy", "false");
+        try {
+          localStorage.setItem(key, JSON.stringify(data));
+        } catch {}
+        return;
+      }
+      notice.textContent = "সংরক্ষিত খবর দেখানো হচ্ছে। নতুন খবর খোঁজা হচ্ছে…";
+    }
+  }
   const timeout = setTimeout(() => controller.abort(), 12000);
   try {
     const items = await retrieve(url, controller.signal);
@@ -383,9 +445,12 @@ async function load(force = false) {
       } catch {}
   } catch {
     if (active !== controller) return;
+    const fallback = fromSnapshot(await saved, category, query);
+    if (active !== controller) return;
+    if (!articles.length && fallback) render(fallback);
     if (!articles.length) feed.replaceChildren();
     notice.textContent = articles.length
-      ? "নতুন খবর পাওয়া যায়নি। সংরক্ষিত খবর দেখানো হচ্ছে।"
+      ? "সংরক্ষিত খবর দেখানো হচ্ছে। উপরে আপডেটের সময় দেখুন।"
       : "খবর লোড করা যায়নি। ";
     add(notice, "button", "আবার চেষ্টা করুন").onclick = () => load(true);
   } finally {
