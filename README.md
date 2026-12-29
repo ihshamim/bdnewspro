@@ -1,7 +1,5 @@
 <div align="center">
-  <img src="mark.svg" width="72" alt="">
-  <h1>বিডি নিউজ প্রো</h1>
-  <p>বাংলাদেশ ও বিশ্বের বাংলা শিরোনাম এক জায়গায়।</p>
+  <a href="https://ihshamim.github.io/bdnewspro/"><img src="share.png" width="100%" alt="বিডি নিউজ প্রো · বাংলাদেশ ও বিশ্বের খবর"></a>
   <p><a href="https://ihshamim.github.io/bdnewspro/"><strong>সংবাদ পড়ুন</strong></a> · <a href="https://github.com/ihshamim/bdnewspro/issues">সমস্যা জানান</a></p>
 </div>
 
@@ -40,7 +38,10 @@ Open [localhost:8000](http://localhost:8000). Internet access is required for ne
 | index.html | Bengali page structure, search, metadata |
 | style.css | Responsive layout, themes and reduced motion |
 | app.js | Categories, RSS requests, caching and reader controls |
-| mark.svg, globe.svg | Local brand and lead story artwork |
+| [mark.svg](mark.svg) | Scalable BD News Pro logo and favicon |
+| [share.png](share.png) | Website and repository social preview |
+| [icon-192.png](icon-192.png), [icon-512.png](icon-512.png), site.webmanifest | Home screen icons and web app settings |
+| globe.svg | Featured story background |
 
 ## Data and privacy
 

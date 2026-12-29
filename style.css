@@ -889,3 +889,12 @@ footer {
   color: var(--accent);
   font-weight: 700;
 }
+
+.footline {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.footline img {
+  display: block;
+}
