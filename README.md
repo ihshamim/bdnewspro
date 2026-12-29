@@ -7,7 +7,7 @@
 
 ## ব্যবহার
 
-১৫টি বিভাগ থেকে খবর বাছুন বা বাংলা শব্দ দিয়ে খুঁজুন। শিরোনামে চাপলে মূল প্রকাশকের খবর নতুন ট্যাবে খুলবে।
+১৫টি বিভাগ থেকে খবর বাছুন বা পছন্দের ভাষায় শিরোনাম খুঁজুন। শিরোনামে চাপলে মূল প্রকাশকের খবর নতুন ট্যাবে খুলবে।
 
 | সুবিধা | যেভাবে ব্যবহার করবেন |
 | --- | --- |
@@ -15,6 +15,10 @@
 | শিরোনাম | স্পিকার দিয়ে শুনুন। আবার চাপলে থামবে |
 | শেয়ার | সরাসরি শেয়ার করুন বা লিংক কপি করুন |
 | থিম | সূর্য বা চাঁদ আইকনে চাপুন। পছন্দ এই ব্রাউজারে থাকবে |
+| সার্চ | Dhaka, ঢাকা বা khela লিখে দেখুন। তারিখ, ভাষা ও বিভাগ বেছে ফল ছোট করুন |
+| আর্কাইভ | সাম্প্রতিক মেনু থেকে গত ৭ দিন বা নির্দিষ্ট তারিখ বাছুন |
+| পড়ার তালিকা | কার্ডের বুকমার্কে চাপুন। উপরের বুকমার্ক বোতামে তালিকা খুলুন |
+| উৎসের অবস্থা | সর্বশেষ সংবাদ অংশের নিচে সফল ও বিলম্বিত ফিড দেখুন |
 | আপডেট | সময়ের পাশের রিফ্রেশ বাটনে চাপুন |
 
 বাংলা কণ্ঠ ও সরাসরি শেয়ারের সুবিধা ডিভাইস এবং ব্রাউজারের ওপর নির্ভর করে।
@@ -40,7 +44,9 @@ Open [localhost:8000](http://localhost:8000). Internet access is required for ne
 
 ## Data and privacy
 
-Google News RSS requests go through RSS2JSON, with CodeTabs and AllOrigins as staggered fallbacks. These third parties can receive search terms. Search results are not saved by the app. Category results are reused for five minutes and can be shown for up to 24 hours if a refresh fails. Times use Asia/Dhaka. Provider delays and rate limits can affect freshness.
+The scheduled GitHub Actions workflow runs at minutes 17 and 47 of each hour. It reads Google News editions and NASA and JPL feeds. Delays and provider rate limits are possible. The news-cache branch contains section files, a status report and seven publication dates in Asia/Dhaka. Failed feeds retain their last successful data. A transient error gets one retry. Rate-limited sources wait until the next run. Archive files expire from the active index, while earlier commits remain in Git history.
+
+Search indexes available headline text in the browser. It supports common Banglish aliases and approximate spellings. Unfiltered searches with no local match can send the query to RSS2JSON, CodeTabs and AllOrigins. Category and date filters use the local index. Article bodies are not indexed. The last ten searches, saved links, preferences and recent category results stay in local browser storage. To clear recent searches, focus the empty search box and choose ইতিহাস মুছুন.
 
 Headlines belong to their publishers. Google News RSS identifies its feed for personal, non-commercial reading. Review source terms before republishing or commercial use.
 

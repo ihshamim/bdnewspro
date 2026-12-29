@@ -26,6 +26,9 @@ const categoryUrls = {
 };
 const $ = (s) => document.querySelector(s);
 const paths = {
+  bookmark: "M5 3h14v18l-7-5-7 5z",
+  grid: "M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z",
+  list: "M4 5h16M4 12h16M4 19h16",
   search: "M17 17l5 5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0",
   refresh: "M21 4v6h-6M21 10a9 9 0 1 0 0 5",
   menu: "M3 5h18M3 12h18M3 19h18",
@@ -161,6 +164,7 @@ function append() {
     const actions = add(card, "div", "", "actions");
     link(add(actions, "a", "পুরো খবর"), item);
     for (const [key, label] of [
+      ["bookmark", "পড়ার তালিকা"],
       ["sound", "শিরোনাম শুনুন"],
       ["copy", "লিংক কপি"],
       ["share", "শেয়ার করুন"],
@@ -169,6 +173,14 @@ function append() {
       icon(btn, key);
       btn.title = label;
       btn.setAttribute("aria-label", label);
+      if (key === "bookmark") {
+        btn.setAttribute(
+          "aria-pressed",
+          String(saved.some((i) => i.url === item.url)),
+        );
+        btn.onclick = () => toggleSave(item, btn);
+        continue;
+      }
       btn.onclick = () =>
         key === "sound" ? speak(btn, item.title) : send(item, key === "share");
     }
@@ -187,13 +199,20 @@ let motion;
 function headline() {
   motion?.cancel();
   const ticker = $("#ticker");
+  const isBreaking = (item) => /^(ব্রেকিং নিউজ|breaking news)/i.test(item.title);
+  const headlines = [...articles]
+    .sort((a, b) => Number(isBreaking(b)) - Number(isBreaking(a)))
+    .slice(0, 12);
+  $("#strip strong").textContent =
+    headlines.length && headlines.every(isBreaking) ? "ব্রেকিং" : "শিরোনাম";
   ticker.scrollLeft = 0;
   ticker.replaceChildren();
   if (!articles.length) return;
   const track = add(ticker, "div", "", "stream");
   const group = add(track, "div", "", "batch");
-  for (const item of articles.slice(0, 12)) {
+  for (const item of headlines) {
     const a = add(group, "a", item.title);
+    if (isBreaking(item)) a.className = "urgent";
     a.dir = "auto";
     link(a, item);
   }
@@ -252,28 +271,14 @@ $("#pause").onclick = () => {
   pauseIcon();
   syncMotion();
 };
-function render(data) {
-  stop();
-  currentData = data;
-  articles = unique(data.items);
-  if ($("#order").value === "latest")
-    articles.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
-  $("#total").textContent = articles.length.toLocaleString("bn-BD") + "টি খবর";
-  $("#order").hidden = !articles.length;
-  shown = 0;
-  feed.replaceChildren();
-  $("#strip").hidden = !articles.length;
-  headline();
-  append();
-  $("#stamp").textContent =
-    "আপডেট " + bn(data.at, { day: "numeric", month: "short", ...time });
-}
 function normalize(rows) {
   const seen = new Set(),
     items = [];
   for (const row of rows) {
     const parts = (row.title || "").trim().split(" - ");
-    const source = parts.length > 1 ? parts.pop() : row.source || "Google News";
+    const source =
+      row.source || (parts.length > 1 ? parts.at(-1) : "Google News");
+    if (parts.length > 1 && parts.at(-1) === source) parts.pop();
     const title = parts.join(" - ").trim();
     const date = new Date(row.pubDate);
     if (
@@ -284,7 +289,13 @@ function normalize(rows) {
     )
       continue;
     seen.add(title);
-    items.push({ title, source, date: date.toISOString(), url: row.link });
+    items.push({
+      title,
+      source,
+      date: date.toISOString(),
+      url: row.link,
+      tags: row.tags || [],
+    });
   }
   return items;
 }
@@ -376,63 +387,6 @@ function menu(open) {
   $("#menu").setAttribute("aria-expanded", String(open));
 }
 $("#menu").onclick = () => menu(!nav.classList.contains("open"));
-for (const [id, label] of Object.entries(labels)) {
-  const btn = add(nav, "button", label);
-  btn.id = id;
-  btn.onclick = () => {
-    category = id;
-    query = $("input").value = "";
-    menu(false);
-    load();
-    btn.scrollIntoView({ block: "nearest", inline: "nearest" });
-  };
-}
-$("form").onsubmit = (e) => {
-  e.preventDefault();
-  query = $("input").value.trim().normalize("NFC");
-  menu(false);
-  load();
-};
-$("#refresh").onclick = () => load(true);
-let snapshot,
-  snapshotTime = 0;
-async function readSnapshot(path) {
-  const res = await fetch(path, {
-    signal: AbortSignal.timeout(6500),
-    cache: "no-cache",
-  });
-  if (!res.ok) throw Error("No snapshot");
-  const content = await res.json();
-  if (!content.general?.rows?.length) throw Error("Invalid feed");
-  return content;
-}
-function getSnapshot() {
-  if (!snapshot || Date.now() - snapshotTime > 300000) {
-    snapshotTime = Date.now();
-    snapshot = readSnapshot(
-      "https://raw.githubusercontent.com/ihshamim/bdnewspro/news-cache/news.json",
-    )
-      .catch(() => readSnapshot("./news.json"))
-      .catch(() => {
-        snapshot = null;
-        return {};
-      });
-  }
-  return snapshot;
-}
-function fromSnapshot(data, id, term) {
-  const block = data[id];
-  if (!block?.rows?.length) return null;
-  let rows = block.rows;
-  if (term) {
-    rows = Object.values(data)
-      .flatMap((b) => b.rows)
-      .filter((row) => row.title.toLowerCase().includes(term.toLowerCase()));
-  }
-  const items = normalize(rows);
-  return items.length ? { at: block.at, items } : null;
-}
-
 const locales = [
   [/\p{Script=Bengali}/u, "bn-BD"],
   [/\p{Script=Devanagari}/u, "hi-IN"],
@@ -475,6 +429,27 @@ function searchUrl(term, locale, rss) {
   );
 }
 const words = [
+  "সংবাদ খবর news khobor khabar khbr shongbad",
+  "রাজধানী rajdhani",
+  "গাজীপুর gazipur",
+  "খুলনা khulna",
+  "সিলেট sylhet",
+  "বরিশাল barisal barishal",
+  "কুমিল্লা comilla cumilla",
+  "বন্যা bonna flood",
+  "ভর্তি vorti admission",
+  "ফলাফল result folafol",
+  "আন্দোলন andolon protest",
+  "নারী nari women",
+  "প্রধানমন্ত্রী prodhanmontri",
+  "বিমান biman flight",
+  "টাকা taka money",
+  "শেয়ার share stock",
+  "পুলিশ police pulish",
+  "শিশু shishu children",
+  "রোনালদো ronaldo cr7",
+  "মহাকাশ nasa space",
+  "নিরাপত্তা security nirapotta",
   "বাংলাদেশ bangladesh bangla बांग्लादेश بنغلاديش 孟加拉国 バングラデシュ",
   "ঢাকা dhaka ढाका دكا ダッカ",
   "টোকিও tokyo 東京",
@@ -507,27 +482,27 @@ const words = [
   "চট্টগ্রাম chattogram chittagong",
   "ভারত india भारत الهند 印度 インド",
   "পাকিস্তান pakistan",
-  "খেলা খেলাধুলা sports",
-  "ক্রিকেট cricket क्रिकेट كريكيت",
-  "ফুটবল football soccer fútbol फुटबॉल サッカー 足球",
-  "রাজনীতি politics",
-  "নির্বাচন election",
-  "শিক্ষা education",
-  "প্রযুক্তি technology tech tecnología technologie تقنية तकनीक",
-  "চাকরি job jobs",
+  "খেলা খেলাধুলা sports khela kheladhula",
+  "ক্রিকেট cricket kriket criket क्रिकेट كريكيت",
+  "ফুটবল football futbol soccer fútbol फुटबॉल サッカー 足球",
+  "রাজনীতি politics rajniti",
+  "নির্বাচন election nirbachon",
+  "শিক্ষা education shikkha",
+  "প্রযুক্তি projukti technology tech tecnología technologie تقنية तकनीक",
+  "চাকরি চাকরী chakri job jobs",
   "অর্থনীতি economy اقتصاد अर्थव्यवस्था économie economía",
   "স্বাস্থ্য health",
-  "আবহাওয়া weather",
+  "আবহাওয়া weather abohawa",
   "আমেরিকা যুক্তরাষ্ট্র usa america",
   "চীন china",
   "বিশ্ব world दुनिया عالم 世界",
-  "বিনোদন entertainment",
+  "বিনোদন binodon entertainment",
   "বিজ্ঞান science",
   "কৃষি agriculture",
   "অপরাধ crime",
   "ব্যবসা business",
   "সোনা স্বর্ণ gold",
-  "দাম price",
+  "দাম dam price",
   "গাজা gaza",
   "ইরান iran",
   "বিশ্বকাপ worldcup",
@@ -547,210 +522,620 @@ function fold(s) {
     .replace(/[০-৯]/g, (c) => String(c.charCodeAt(0) - 2534));
 }
 const groups = words.map((row) => fold(row).split(" "));
-function localMatches(data, term) {
-  const tokens = fold(term).match(/[\p{L}\p{M}\p{N}]+/gu) || [];
-  if (!tokens.length) return [];
-  const sets = tokens.map((t) => groups.find((g) => g.includes(t)) || [t]);
-  return normalize(
-    Object.values(data)
-      .flatMap((b) => b.rows || [])
-      .filter((row) => {
-        const title = fold(
-          row.source && row.title.endsWith(" - " + row.source)
-            ? row.title.slice(0, -row.source.length - 3)
-            : row.title.replace(/ - [^-]+$/, ""),
-        );
-        return sets.every((set) =>
-          set.some((w) =>
-            /^[a-z0-9]+$/.test(w)
-              ? title.split(/[^a-z0-9]+/).includes(w)
-              : title.includes(w),
-          ),
-        );
-      }),
-  ).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+const base = "https://raw.githubusercontent.com/ihshamim/bdnewspro/news-cache/";
+const counted = (n) => n.toLocaleString("bn-BD");
+const input = $("input"),
+  period = $("#period"),
+  scope = $("#scope"),
+  order = $("#order");
+const store = (key, obj) => {
+  try {
+    localStorage.setItem("bd6:" + key, JSON.stringify(obj));
+    return true;
+  } catch {
+    return false;
+  }
+};
+function read(key, d) {
+  try {
+    return JSON.parse(localStorage.getItem("bd6:" + key)) ?? d;
+  } catch {
+    return d;
+  }
 }
+let saved = read("saved", []),
+  historyList = read("history", []),
+  library = false,
+  current = null,
+  version = 0;
+const dayKey = (ms) => new Date(+ms + 21600000).toISOString().slice(0, 10);
+const days = Array.from({ length: 7 }, (_, i) =>
+  dayKey(Date.now() - i * 86400000),
+);
+for (const d of days)
+  add(
+    period,
+    "option",
+    bn(d + "T00:00:00Z", { day: "numeric", month: "long" }),
+  ).value = d;
+let manualScope = false;
+function choose(id) {
+  manualScope = false;
+  category = id;
+  scope.value = id;
+  query = input.value = "";
+  library = false;
+  menu(false);
+  period.value = "";
+  load();
+}
+for (const [id, label] of Object.entries(labels)) {
+  const btn = add(nav, "button", label);
+  btn.id = id;
+  btn.onclick = () => {
+    choose(id);
+    btn.scrollIntoView({ block: "nearest", inline: "nearest" });
+  };
+  add(scope, "option", id === "general" ? "সব বিভাগ" : label).value = id;
+}
+function toggleSave(item, btn) {
+  const had = saved.some((x) => x.url === item.url);
+  const next = had ? saved.filter((x) => x.url !== item.url) : [item, ...saved];
+  if (!store("saved", next)) return toast("ব্রাউজারে জায়গা নেই");
+  saved = next;
+  btn.setAttribute("aria-pressed", String(!had));
+  toast(had ? "তালিকা থেকে সরানো হয়েছে" : "পড়ার তালিকায় রাখা হয়েছে");
+  if (library) load();
+}
+$("#library").onclick = () => {
+  library = !library;
+  category = scope.value = "general";
+  query = input.value = period.value = "";
+  menu(false);
+  load();
+};
+function view(mode) {
+  feed.classList.toggle("compact", mode === "list");
+  for (const id of ["grid", "list"])
+    $("#" + id).setAttribute("aria-pressed", String(mode === id));
+  store("view", mode);
+}
+for (const id of ["grid", "list"]) $("#" + id).onclick = () => view(id);
+view(read("view", "grid"));
+$("#dock").onclick = (e) => {
+  const op = e.target.closest("button")?.dataset.go;
+  if (!op) return;
+  scrollTo(0, 0);
+  if (op === "home") choose("general");
+  if (op === "search") input.focus();
+  if (op === "menu") menu(true);
+  if (op === "library") $("#library").click();
+};
+const pool = new Map();
+function file(name) {
+  const key = name + ":" + Math.floor(Date.now() / 300000);
+  if (pool.has(key)) return pool.get(key);
+  const req = (async () => {
+    const controller = new AbortController(),
+      timer = setTimeout(
+        () => controller.abort(),
+        name === "news.json" ? 6500 : 4200,
+      );
+    try {
+      const res = await fetch(name.startsWith("./") ? name : base + name, {
+        signal: controller.signal,
+        cache: "no-cache",
+      });
+      if (!res.ok) throw Error("HTTP " + res.status);
+      return await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
+  })().catch((err) => {
+    pool.delete(key);
+    throw err;
+  });
+  pool.set(key, req);
+  if (pool.size > 45) pool.delete(pool.keys().next().value);
+  return req;
+}
+async function batch(id) {
+  const b = await file("feeds/" + id + ".json").catch(() => null);
+  if (b?.rows?.length) return b;
+  const data = await Promise.race([
+    file("news.json").catch(() => null),
+    new Promise((resolve) => setTimeout(() => resolve(null), 1600)),
+  ]);
+  if (data?.[id]?.rows?.length) return data[id];
+  return (await file("./news.json").catch(() => null))?.[id];
+}
+const sortTime = (a, b) => Date.parse(b.date) - Date.parse(a.date);
+const signature = (s) => fold(s).replace(/[^\p{L}\p{M}\p{N}]/gu, "");
 function unique(items) {
-  const seen = new Set();
+  const seen = new Set(),
+    links = new Set();
   return items.filter((item) => {
-    const key = fold(item.title).replace(/[^\p{L}\p{M}\p{N}]/gu, "");
-    if (!key || seen.has(key)) return false;
+    const key = signature(item.title);
+    if (
+      !key ||
+      seen.has(key) ||
+      links.has(item.url) ||
+      !/^https?:\/\//i.test(item.url)
+    )
+      return false;
     seen.add(key);
+    links.add(item.url);
     return true;
   });
 }
-async function searchNews(term, controller) {
-  const locale = edition(term);
-  const external = $("#external");
-  external.href = searchUrl(term, locale, false);
-  external.hidden = false;
-  $("#reset").hidden = false;
-  const local = getSnapshot().then((data) => {
-    const preferred = data["edition_" + locale];
-    if ($("#language").value) {
-      const filtered = Object.fromEntries(
-        Object.entries(data).filter(([k]) =>
-          locale === "bn-BD"
-            ? !k.startsWith("edition_")
-            : locale === "en-US"
-              ? k === "edition_en-US" || /^edition_[A-Z]+$/.test(k)
-              : k === "edition_" + locale,
-        ),
-      );
-      return localMatches(filtered, term);
-    }
-    const result = localMatches(data, term);
-    return preferred
-      ? unique([...localMatches({ preferred }, term), ...result])
-      : result;
-  });
-  const deadline = setTimeout(() => controller.abort(), 7500);
-  let remote = [],
-    matches = [],
-    complete = false;
-  const done = () => active !== controller;
-  const show = () => {
-    if (done()) return;
-    const combined = unique([...remote, ...matches]);
-    if (combined.length) {
-      notice.textContent = "";
-      render({ items: combined, at: Date.now() });
-      $("#stamp").textContent = remote.length ? "অনুসন্ধানের ফল" : "সংরক্ষিত খবর";
-    }
-  };
-  try {
-    const online = retrieve(searchUrl(term, locale, true), controller.signal)
-      .then((items) => {
-        remote = items;
-        complete = true;
-        show();
-      })
-      .catch(() => {});
-    await Promise.all([
-      online,
-      local.then((items) => {
-        matches = items;
-        if (matches.length) show();
-      }),
-    ]);
-    if (done()) return;
-
-    if (!articles.length) feed.replaceChildren();
-    notice.textContent = articles.length
-      ? complete
-        ? ""
-        : "সংরক্ষিত শিরোনাম থেকে ফল দেখানো হচ্ছে।"
-      : complete
-        ? "কোনো মিল পাওয়া যায়নি। অন্য শব্দ দিয়ে খুঁজুন।"
-        : "লাইভ অনুসন্ধান পাওয়া যাচ্ছে না। সরাসরি গুগল নিউজে খুঁজতে পারেন।";
-    if (!complete)
-      add(notice, "button", "আবার চেষ্টা করুন").onclick = () => load(true);
-  } finally {
-    clearTimeout(deadline);
-    controller.abort();
-    if (!done()) feed.setAttribute("aria-busy", "false");
-  }
+function render(data) {
+  stop();
+  current = data;
+  articles = unique(data.items);
+  if (order.value === "latest") articles.sort(sortTime);
+  $("#total").textContent = counted(articles.length) + "টি খবর";
+  order.hidden = !articles.length;
+  shown = 0;
+  feed.replaceChildren();
+  $("#strip").hidden = !articles.length;
+  headline();
+  append();
+  $("#stamp").textContent = data.at
+    ? "আপডেট " + bn(data.at, { day: "numeric", month: "short", ...time })
+    : data.label || "";
+  if (!articles.length)
+    add(
+      feed,
+      "p",
+      library
+        ? "পড়ার তালিকা খালি। কার্ডের বুকমার্ক আইকনে চাপুন।"
+        : "কোনো মিল পাওয়া যায়নি। অন্য শব্দ, তারিখ বা বিভাগ চেষ্টা করুন।",
+      "empty",
+    );
 }
-$("#reset").onclick = () => {
-  query = $("input").value = "";
-  load();
+const tokenize = (s) => fold(s).match(/[\p{L}\p{M}\p{N}]+/gu) || [];
+const blocked = new Set(
+  "করতে করলেন করল করলো দিলেন দিল বললেন বলেছে নিজের কাছে প্রচুর প্রস্তুতি এটা সেটি হলো গেল হয়ে একটি বিরোধ নিয়ে জন্য এবং থেকে নিয়ে নতুন হচ্ছে আছে কেন কোন তিনি হবে হলো আরও পরে সঙ্গে মধ্যে তার এখন করে করা করেছে ছিল কিভাবে করেন নিজের বলেছেন হচ্ছে তাদের কাছে হচ্ছে আজ খবর বাংলাদেশ একটি"
+    .split(" ")
+    .map(fold),
+);
+let popular = [],
+  lexicon = new Map();
+function topics(items) {
+  const counts = new Map();
+  for (const a of items) {
+    for (const w of new Set(tokenize(a.title))) {
+      if (w.length < 4 || blocked.has(w) || !/[\p{L}]/u.test(w)) continue;
+      counts.set(w, (counts.get(w) || 0) + 1);
+    }
+  }
+  return [...counts].sort((a, b) => b[1] - a[1]).map(([w]) => w);
+}
+function chips(el, terms, label) {
+  el.replaceChildren();
+  el.hidden = !terms.length;
+  if (!terms.length) return;
+  add(el, "strong", label);
+  for (const term of terms)
+    add(el, "button", term).onclick = () => runSearch(term);
+}
+function latest(items) {
+  const box = $("#recent");
+  box.replaceChildren();
+  for (const item of unique(items).sort(sortTime).slice(0, 6)) {
+    const a = add(box, "a");
+    link(a, item);
+    add(a, "time", bn(item.date, { day: "numeric", month: "short", ...time }));
+    add(a, "span", item.title).dir = "auto";
+  }
+  popular = topics(items)
+    .filter(
+      (w) =>
+        alias.has(w) ||
+        items.filter((a) => fold(a.title).includes(w)).length > 1,
+    )
+    .slice(0, 7);
+  if (popular.length < 3) popular = topics(items).slice(0, 5);
+  chips($("#hot"), popular, "আলোচনায়");
+}
+async function side() {
+  const b = await batch("general");
+  if (b?.rows) latest(normalize(b.rows));
+  else $("#recent").textContent = "এই মুহূর্তে ফিড পাওয়া যায়নি।";
+}
+function near(a, b) {
+  if (a === b) return true;
+  if (a.length < 4 || Math.abs(a.length - b.length) > 1) return false;
+  let x = 0,
+    y = 0,
+    n = 0;
+  while (x < a.length && y < b.length) {
+    if (a[x] === b[y]) {
+      x++;
+      y++;
+      continue;
+    }
+    if (++n > 1) return false;
+    if (a.length === b.length && a[x] === b[y + 1] && a[x + 1] === b[y]) {
+      x += 2;
+      y += 2;
+      continue;
+    }
+    if (a.length >= b.length) x++;
+    if (b.length >= a.length) y++;
+  }
+  return n + a.length - x + b.length - y <= 1;
+}
+const alias = new Map();
+for (const group of groups) for (const word of group) alias.set(word, group);
+function indexItems(items) {
+  const index = new Map();
+  for (let i = 0; i < items.length; i++) {
+    for (const word of new Set(tokenize(items[i].title))) {
+      if (!index.has(word)) index.set(word, []);
+      index.get(word).push(i);
+    }
+  }
+  return index;
+}
+function find(items, term) {
+  const tokens = [...new Set(tokenize(term))];
+  if (!tokens.length) return [];
+  const index = indexItems(items);
+  lexicon = index;
+  let scores = null;
+  for (const token of tokens) {
+    const fixed =
+      !alias.has(token) && !index.has(token) && token.length >= 4
+        ? [...alias.keys()].find(
+            (k) => /^[a-z]+$/.test(token) && near(token, k),
+          )
+        : null;
+    const choices = alias.get(token) || alias.get(fixed) || [token];
+    const found = new Map();
+    function include(w, score) {
+      for (const id of index.get(w) || [])
+        found.set(id, Math.max(found.get(id) || 0, score));
+    }
+    for (const key of index.keys()) {
+      if (key === token) include(key, 10);
+      else if (choices.includes(key)) include(key, 8);
+      else if (
+        choices.some(
+          (ch) =>
+            ch.length >= 2 &&
+            (/^[a-z0-9]+$/.test(ch)
+              ? ch.length >= 4 && key.startsWith(ch)
+              : key.includes(ch)),
+        )
+      )
+        include(key, 5);
+    }
+    if (!found.size && token.length >= 4) {
+      const correction = [...alias.keys()].find((key) => near(token, key));
+      if (correction) for (const alt of alias.get(correction)) include(alt, 4);
+      if (!found.size)
+        for (const key of index.keys()) if (near(token, key)) include(key, 2);
+    }
+    if (scores === null) scores = found;
+    else
+      for (const [id, value] of scores)
+        if (found.has(id)) scores.set(id, value + found.get(id));
+        else scores.delete(id);
+    if (!scores.size) return [];
+  }
+  return [...scores]
+    .sort(([i, a], [j, b]) => b - a || sortTime(items[i], items[j]))
+    .map(([i]) => items[i]);
+}
+function suggest() {
+  const el = $("#suggest"),
+    v = fold(input.value.trim());
+  el.replaceChildren();
+  const candidates = v
+    ? [
+        ...new Set([
+          ...historyList,
+          ...popular,
+          ...alias.keys(),
+          ...lexicon.keys(),
+        ]),
+      ]
+    : historyList;
+  const list = v
+    ? candidates
+        .filter((x) => fold(x).startsWith(v) && fold(x) !== v)
+        .slice(0, 5)
+    : candidates.slice(0, 5);
+  if (v.length >= 4 && !list.length)
+    list.push(
+      ...candidates
+        .filter((k) => fold(k) !== v && near(v, fold(k)))
+        .slice(0, 3),
+    );
+  el.hidden = !list.length;
+  for (const text of list)
+    add(el, "button", text).onclick = (e) => {
+      e.preventDefault();
+      runSearch(text);
+    };
+  if (!v && list.length)
+    add(el, "button", "ইতিহাস মুছুন", "clear").onclick = (e) => {
+      e.preventDefault();
+      historyList = [];
+      store("history", []);
+      el.hidden = true;
+    };
+}
+input.onfocus = input.oninput = suggest;
+$("form").onfocusout = (e) => {
+  if (!$("form").contains(e.relatedTarget)) $("#suggest").hidden = true;
 };
-$("input").addEventListener("search", () => {
-  if (!$("input").value && query) $("#reset").click();
+$("form").onkeydown = (e) => {
+  if (e.key === "Escape") $("#suggest").hidden = true;
+};
+$("#suggest").onmousedown = (e) => e.preventDefault();
+function runSearch(text) {
+  const fresh = !query;
+  query = input.value = text.trim().normalize("NFC");
+  if (fresh && query && !period.value && !manualScope) {
+    category = scope.value = "general";
+    period.value = "";
+  }
+  if (query) {
+    historyList = [query, ...historyList.filter((x) => x !== query)].slice(
+      0,
+      10,
+    );
+    store("history", historyList);
+  }
+  library = false;
+  $("#suggest").hidden = true;
+  menu(false);
+  input.blur();
+  load();
+}
+$("form").onsubmit = (e) => {
+  e.preventDefault();
+  runSearch(input.value);
+};
+$("#reset").onclick = () => choose("general");
+input.addEventListener("search", () => {
+  if (!input.value && query) choose("general");
 });
 $("#language").onchange = () => {
-  if (query && $("input").value.trim() === query) load();
+  if (query) load();
 };
-$("#order").onchange = () => {
-  if (articles.length) render(currentData);
+order.onchange = () => {
+  if (current) render(current);
 };
-let currentData;
-
-async function load(force = false) {
-  active?.abort();
-  const controller = (active = new AbortController());
-  stop();
-  for (const el of nav.children) {
-    if (!query && el.id === category) el.setAttribute("aria-current", "true");
-    else el.removeAttribute("aria-current");
+scope.onchange = () => {
+  manualScope = true;
+  category = scope.value;
+  load();
+};
+period.onchange = () => load();
+$("#refresh").onclick = () => {
+  pool.clear();
+  load(true);
+  side();
+  health();
+};
+async function health() {
+  const box = $("#healthInfo");
+  const status = await file("feeds/status.json").catch(() => null);
+  box.replaceChildren();
+  if (!status?.feeds) {
+    box.textContent = "ফিডের অবস্থা পাওয়া যায়নি।";
+    return;
   }
-  const title = query ? "অনুসন্ধান “" + query + "”" : labels[category];
-  $("h1").textContent = title;
-  document.title = title + " | বিডি নিউজ প্রো";
-  $("#external").hidden = $("#reset").hidden = true;
-  $("#total").textContent = "";
-  $("#order").hidden = true;
-  const url = new URL(categoryUrls[category]).href;
-  feed.setAttribute("aria-busy", "false");
-  const key = "bdnp:v4:" + category;
-  let cache;
-  try {
-    if (!query) cache = JSON.parse(localStorage.getItem(key));
-  } catch {}
-  notice.textContent = "";
-  if (cache?.items?.length && Date.now() - cache.at < 86400000) {
-    render(cache);
-    if (!force && Date.now() - cache.at < 300000) return;
-  } else {
-    articles = [];
-    $("#stamp").textContent = "";
-    $("#strip").hidden = $("#more").hidden = true;
-    feed.replaceChildren();
-    for (let i = 0; i < 6; i++) add(feed, "div", "", "ghost");
-  }
-  feed.setAttribute("aria-busy", "true");
-  notice.textContent = articles.length ? "নতুন খবর খোঁজা হচ্ছে…" : "খবর লোড হচ্ছে…";
-  if (query) return searchNews(query, controller);
-  if (force) snapshot = null;
-  const saved = getSnapshot();
-  if (!query) {
-    const data = fromSnapshot(await saved, category, "");
-    if (active !== controller) return;
-    if (
-      data &&
-      (!articles.length ||
-        data.at > cache.at ||
-        (data.at === cache.at && data.items.length > articles.length))
-    ) {
-      render(data);
-      if (Date.now() - data.at < 5400000) {
-        notice.textContent = "";
-        feed.setAttribute("aria-busy", "false");
-        try {
-          localStorage.setItem(key, JSON.stringify(data));
-        } catch {}
-        return;
+  const rows = Object.entries(status.feeds);
+  add(
+    box,
+    "p",
+    counted(rows.filter(([, v]) => v.ok).length) +
+      " / " +
+      counted(rows.length) +
+      " উৎস আপডেট হয়েছে",
+  );
+  for (const [key, v] of rows)
+    add(
+      box,
+      "div",
+      (labels[key] || key.replace("edition_", "")) +
+        " · " +
+        (v.ok ? "সফল" : "বিলম্বিত") +
+        " · " +
+        (v.at
+          ? bn(v.at, { day: "numeric", month: "short", ...time })
+          : "অপেক্ষায়"),
+    );
+}
+$("#healthPanel").ontoggle = () => {
+  if ($("#healthPanel").open) health();
+};
+function belongs(item, id, lang) {
+  const tags = item.tags || [];
+  if (id !== "general" && !tags.includes(id)) return false;
+  if (!lang) return true;
+  if (lang === "bn-BD")
+    return (
+      tags.some((tag) => Object.hasOwn(labels, tag)) &&
+      /\p{Script=Bengali}/u.test(item.title)
+    );
+  return (
+    tags.includes("edition_" + lang) ||
+    (lang === "en-US" && tags.some((t) => /^edition_[A-Z]+$/.test(t)))
+  );
+}
+async function archive(day) {
+  const selected = days.includes(day) ? [day] : days;
+  const parts = await Promise.all(
+    selected.map((d) => file("feeds/archive/" + d + ".json").catch(() => null)),
+  );
+  const rows = parts.flatMap((part) => part || []);
+  if (parts.some((p) => !p) || !rows.length) {
+    const data = await file("news.json")
+      .catch(() => file("./news.json"))
+      .catch(() => ({}));
+    for (const [id, b] of Object.entries(data))
+      for (const row of b.rows || []) {
+        if (
+          (!day || selected.includes(dayKey(Date.parse(row.pubDate)))) &&
+          Date.now() - Date.parse(row.pubDate) < 7 * 86400000
+        )
+          rows.push({ ...row, tags: [id] });
       }
-      notice.textContent = "সংরক্ষিত খবর দেখানো হচ্ছে। নতুন খবর খোঁজা হচ্ছে…";
-    }
   }
-  const timeout = setTimeout(() => controller.abort(), 12000);
-  try {
-    const items = await retrieve(url, controller.signal);
-    if (active !== controller) return;
-    const data = { items: unique([...items, ...articles]), at: Date.now() };
-    render(data);
-    notice.textContent = items.length
-      ? ""
-      : "কোনো খবর পাওয়া যায়নি। অন্য শব্দ বা বিভাগ চেষ্টা করুন।";
-    if (!query && items.length)
-      try {
-        localStorage.setItem(key, JSON.stringify(data));
-      } catch {}
-  } catch {
-    if (active !== controller) return;
-    const fallback = fromSnapshot(await saved, category, query);
-    if (active !== controller) return;
-    if (!articles.length && fallback) render(fallback);
-    if (!articles.length) feed.replaceChildren();
-    notice.textContent = articles.length
-      ? "সংরক্ষিত খবর দেখানো হচ্ছে। উপরে আপডেটের সময় দেখুন।"
-      : "খবর লোড করা যায়নি। ";
-    add(notice, "button", "আবার চেষ্টা করুন").onclick = () => load(true);
-  } finally {
-    clearTimeout(timeout);
-    controller.abort();
-    if (active === controller) feed.setAttribute("aria-busy", "false");
+  return { rows, partial: parts.some((p) => !p) };
+}
+function cleanTokens(term) {
+  return new Set(tokenize(term).flatMap((w) => alias.get(w) || [w]));
+}
+function result(data, noticeText = "") {
+  render(data);
+  notice.textContent = noticeText;
+  if (query) {
+    const exclude = cleanTokens(query);
+    const suggestions = topics(data.items.slice(0, 50))
+      .filter((t) => !exclude.has(t))
+      .slice(0, 4);
+    if (!suggestions.length) suggestions.push(...popular.slice(0, 4));
+    chips(
+      $("#related"),
+      suggestions,
+      data.items.length ? "সম্পর্কিত" : "আরও খুঁজুন",
+    );
   }
 }
+async function load(force = false) {
+  const ticket = ++version;
+  active?.abort();
+  const controller = (active = new AbortController());
+  const stale = () => version !== ticket;
+  stop();
+  current = null;
+  $("#suggest").hidden = $("#related").hidden = true;
+  $("#library").setAttribute("aria-pressed", String(library));
+  scope.hidden = period.hidden = library;
+  $("#reset").hidden = !query && !period.value && !library;
+  $("#external").hidden = !query;
+  $("#stamp").textContent = $("#total").textContent = "";
+  order.hidden = true;
+  for (const btn of nav.children) {
+    if (!library && !query && btn.id === category)
+      btn.setAttribute("aria-current", "page");
+    else btn.removeAttribute("aria-current");
+  }
+  const title = library
+    ? "পড়ার তালিকা"
+    : query
+      ? "অনুসন্ধান “" + query + "”"
+      : labels[category];
+  $("h1").textContent = title;
+  document.title = title + " | বিডি নিউজ প্রো";
+  $("#reset").textContent = query ? "অনুসন্ধান মুছুন" : "ফিরে যান";
+  articles = [];
+  motion?.cancel();
+  feed.replaceChildren();
+  $("#strip").hidden = $("#more").hidden = true;
+  notice.textContent = "";
+  if (library) {
+    feed.setAttribute("aria-busy", "false");
+    return result({ items: saved });
+  }
+  for (let i = 0; i < 4; i++) add(feed, "div", "", "ghost");
+  feed.setAttribute("aria-busy", "true");
+  const day = period.value;
+  const key = "feed:" + category;
+  let timer,
+    shownCache = false;
+  try {
+    if (!query && !day) {
+      const cache = read(key, null);
+      if (cache?.items?.length && Date.now() - cache.at < 86400000) {
+        result(cache);
+        shownCache = true;
+        if (!force && Date.now() - cache.checked < 180000) return;
+      }
+      const b = await batch(category);
+      if (stale()) return;
+      const items = normalize(b?.rows || []);
+      if (items.length && (!shownCache || b.at >= cache.at)) {
+        const data = { items, at: b.at, checked: Date.now() };
+        const old = Date.now() - b.at > 5400000;
+        result(
+          data,
+          old ? "সংরক্ষিত খবর দেখানো হচ্ছে। সর্বশেষ আপডেটের সময় উপরে দেখুন।" : "",
+        );
+        if (!old) store(key, data);
+        return;
+      }
+      if (shownCache) {
+        notice.textContent = "সংরক্ষিত খবর দেখানো হচ্ছে।";
+        return;
+      }
+      timer = setTimeout(() => controller.abort(), 7500);
+      const live = await retrieve(
+        new URL(categoryUrls[category]).href,
+        controller.signal,
+      );
+      if (!stale()) result({ items: live, at: Date.now() });
+      return;
+    }
+    const locale = edition(query),
+      lang = $("#language").value;
+    if (query) $("#external").href = searchUrl(query, locale, false);
+    notice.textContent = "শিরোনাম খোঁজা হচ্ছে…";
+    const collection = await archive(day);
+    if (stale()) return;
+    const eligible = collection.rows.filter((row) =>
+      belongs(row, category, query ? lang : ""),
+    );
+    let items = normalize(eligible).sort(sortTime);
+    if (query) items = find(items, query);
+    const label = day === "week" ? "গত ৭ দিন" : day || "ফিড ও আর্কাইভ";
+    const warning = collection.partial ? "আর্কাইভের কিছু অংশ পাওয়া যায়নি।" : "";
+    if (items.length || !query || day || category !== "general") {
+      result({ items, label }, warning);
+      return;
+    }
+    notice.textContent = "আরও উৎসে খোঁজা হচ্ছে…";
+    timer = setTimeout(() => controller.abort(), 6500);
+    try {
+      const more = await retrieve(
+        searchUrl(query, locale, true),
+        controller.signal,
+      );
+      if (!stale()) result({ items: more, at: Date.now() });
+    } catch {
+      if (!stale())
+        result(
+          { items: [], label },
+          "সংরক্ষিত খবরে মিল নেই। লাইভ সার্চ এখন পাওয়া যাচ্ছে না। গুগল নিউজে খুঁজে দেখতে পারেন।",
+        );
+    }
+  } catch {
+    if (stale()) return;
+    feed.replaceChildren();
+    notice.textContent = "সংযোগ পাওয়া যাচ্ছে না। ";
+    add(notice, "button", "আবার চেষ্টা করুন").onclick = () => load(true);
+  } finally {
+    clearTimeout(timer);
+    controller.abort();
+    if (!stale()) feed.setAttribute("aria-busy", "false");
+  }
+}
+let lastCheck = Date.now();
+function updateIfDue() {
+  if (document.hidden || Date.now() - lastCheck < 900000) return;
+  lastCheck = Date.now();
+  pool.clear();
+  side();
+  if (!library && !query && !period.value && scrollY < 100 && !speaker)
+    load(true);
+}
+setInterval(updateIfDue, 60000);
+document.addEventListener("visibilitychange", updateIfDue);
+side();
 load();

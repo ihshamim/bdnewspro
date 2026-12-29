@@ -37,7 +37,7 @@
             : "light");
       } catch {}
     </script>
-    <link rel="stylesheet" href="style.css?v=4" />
+    <link rel="stylesheet" href="style.css?v=6" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
@@ -45,7 +45,7 @@
       onload="this.media = 'all'"
       href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap"
     />
-    <script defer src="app.js?v=5"></script>
+    <script defer src="app.js?v=6"></script>
   </head>
   <body>
     <div id="progress"></div>
@@ -62,7 +62,7 @@
           <b>প্রো</b></a
         >
 
-        <form role="search">
+        <form role="search" autocomplete="off">
           <input
             type="search"
             maxlength="100"
@@ -90,7 +90,14 @@
             <option value="ta-IN">TA</option>
             <option value="th-TH">TH</option></select
           ><button data-icon="search" aria-label="অনুসন্ধান"></button>
+          <div hidden id="suggest"></div>
         </form>
+        <button
+          id="library"
+          data-icon="bookmark"
+          aria-label="পড়ার তালিকা"
+          title="পড়ার তালিকা"
+        ></button>
         <button id="theme" aria-label="থিম পরিবর্তন"></button>
         <button
           id="menu"
@@ -109,6 +116,7 @@
         <div id="ticker"></div>
         <button id="pause" aria-label="বিরতি"></button>
       </div>
+      <div id="hot"></div>
       <div class="heading">
         <h1>সকল সংবাদ</h1>
         <small id="stamp"></small
@@ -120,24 +128,50 @@
       </div>
       <div class="tools">
         <span id="total"></span
+        ><select id="scope" aria-label="বিভাগ"></select
+        ><select id="period" aria-label="প্রকাশের তারিখ">
+          <option value="">সাম্প্রতিক</option>
+          <option value="week">গত ৭ দিন</option></select
         ><select hidden id="order" aria-label="খবর সাজান">
-          <option value="top">গুরুত্ব অনুযায়ী</option>
+          <option value="top">প্রধান আগে</option>
           <option value="latest">নতুন আগে</option></select
         ><button hidden id="reset">অনুসন্ধান মুছুন</button
         ><a id="external" hidden target="_blank" rel="noopener noreferrer"
           >গুগল নিউজে খুঁজুন</a
         >
+        <button id="grid" data-icon="grid" aria-label="গ্রিড ভিউ"></button
+        ><button id="list" data-icon="list" aria-label="তালিকা ভিউ"></button>
       </div>
+      <div id="related" hidden></div>
       <div id="notice" role="status"></div>
-      <section id="feed" aria-label="খবর"></section>
-      <button id="more" hidden>আরও খবর দেখুন</button>
+      <div id="columns">
+        <div class="primary">
+          <section id="feed" aria-label="খবর"></section>
+          <button id="more" hidden>আরও খবর দেখুন</button>
+        </div>
+        <aside>
+          <section class="rail">
+            <h2>সর্বশেষ সংবাদ</h2>
+            <div id="recent"></div>
+          </section>
+          <details class="rail" id="healthPanel">
+            <summary>সংবাদ উৎসের অবস্থা</summary>
+            <div id="healthInfo"></div>
+          </details>
+        </aside>
+      </div>
     </main>
     <footer>
       <div class="wrap">
         © <span id="year"></span> বিডি নিউজ প্রো · IH Shamim<br />সূত্র Google News
-        RSS। বিস্তারিত পড়তে শিরোনামে চাপুন। সংবাদ সংশ্লিষ্ট প্রকাশকের।
+        RSS, NASA ও JPL। বিস্তারিত পড়তে শিরোনামে চাপুন। সংবাদ সংশ্লিষ্ট প্রকাশকের।
       </div>
     </footer>
+    <div id="dock">
+      <button data-go="home">প্রচ্ছদ</button><button data-go="menu">বিভাগ</button
+      ><button data-go="search">খুঁজুন</button
+      ><button data-go="library">পড়ার তালিকা</button>
+    </div>
     <button id="up" hidden data-icon="up" aria-label="উপরে যান"></button>
     <div id="toast" role="status"></div>
   </body>
