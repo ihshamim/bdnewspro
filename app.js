@@ -273,11 +273,19 @@ const proxies = [
   "https://api.allorigins.win/get?url=",
 ];
 async function retrieve(url, signal) {
+  // Use an equivalent national feed if search requests meet a provider limit.
   const attempts = proxies.map(async (prefix, i) => {
     if (i) await new Promise((resolve) => setTimeout(resolve, 900 * i));
     if (signal.aborted) throw Error("Cancelled");
     return request(prefix, url, signal);
   });
+  if (category === "national" && !query) {
+    attempts.push((async () => {
+      await new Promise(resolve => setTimeout(resolve, 2200));
+      if (signal.aborted) throw Error("Cancelled");
+      return request(proxies[0], "https://news.google.com/rss/headlines/section/geo/BD?hl=bn&gl=BD&ceid=BD:bn", signal);
+    })());
+  }
   return Promise.any(attempts);
 }
 const labels = {
@@ -340,7 +348,8 @@ async function load(force = false) {
     ? "https://news.google.com/rss/search?q=" +
       encodeURIComponent(query) +
       "&hl=bn&gl=BD&ceid=BD:bn"
-    : categoryUrls[category];
+    : new URL(categoryUrls[category]).href;
+  feed.setAttribute("aria-busy", "false");
   const key = "bdnp:v2:" + category;
   let cache;
   try {
