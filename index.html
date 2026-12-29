@@ -37,7 +37,7 @@
             : "light");
       } catch {}
     </script>
-    <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="style.css?v=4" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       rel="stylesheet"
@@ -45,25 +45,51 @@
       onload="this.media = 'all'"
       href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&display=swap"
     />
-    <script defer src="app.js?v=3"></script>
+    <script defer src="app.js?v=4"></script>
   </head>
   <body>
     <div id="progress"></div>
     <header>
+      <div class="edition">
+        <div class="wrap">
+          <span>BD NEWS PRO</span><time id="clock"></time
+          ><span>ঢাকা · বাংলাদেশ</span>
+        </div>
+      </div>
       <div class="wrap bar">
         <a class="brand" href="./"
           ><img width="40" height="40" src="mark.svg" alt="" />বিডি নিউজ
           <b>প্রো</b></a
         >
-        <time id="clock"></time>
+
         <form role="search">
           <input
             type="search"
             maxlength="100"
-            required
-            placeholder="খবর খুঁজুন…"
+            dir="auto"
+            placeholder="খবর খুঁজুন / Search"
             aria-label="খবর খুঁজুন"
-          /><button data-icon="search" aria-label="অনুসন্ধান"></button>
+          /><select id="language" aria-label="অনুসন্ধানের ভাষা">
+            <option value="">অটো</option>
+            <option value="bn-BD">BN</option>
+            <option value="en-US">EN</option>
+            <option value="hi-IN">HI</option>
+            <option value="ar-EG">AR</option>
+            <option value="ur-PK">UR</option>
+            <option value="es-ES">ES</option>
+            <option value="fr-FR">FR</option>
+            <option value="de-DE">DE</option>
+            <option value="it-IT">IT</option>
+            <option value="pt-BR">PT</option>
+            <option value="ja-JP">JA</option>
+            <option value="ko-KR">KO</option>
+            <option value="zh-CN">ZH</option>
+            <option value="ru-RU">RU</option>
+            <option value="tr-TR">TR</option>
+            <option value="id-ID">ID</option>
+            <option value="ta-IN">TA</option>
+            <option value="th-TH">TH</option></select
+          ><button data-icon="search" aria-label="অনুসন্ধান"></button>
         </form>
         <button id="theme" aria-label="থিম পরিবর্তন"></button>
         <button
@@ -79,9 +105,9 @@
     <main class="wrap">
       <noscript>সংবাদ দেখতে জাভাস্ক্রিপ্ট চালু করুন।</noscript>
       <div id="strip" hidden>
-        <strong>শিরোনাম</strong
-        ><a id="ticker" target="_blank" rel="noopener noreferrer"></a
-        ><button id="pause" aria-label="বিরতি"></button>
+        <strong>শিরোনাম</strong>
+        <div id="ticker"></div>
+        <button id="pause" aria-label="বিরতি"></button>
       </div>
       <div class="heading">
         <h1>সকল সংবাদ</h1>
@@ -91,6 +117,16 @@
           data-icon="refresh"
           aria-label="আবার লোড করুন"
         ></button>
+      </div>
+      <div class="tools">
+        <span id="total"></span
+        ><select hidden id="order" aria-label="খবর সাজান">
+          <option value="top">গুরুত্ব অনুযায়ী</option>
+          <option value="latest">নতুন আগে</option></select
+        ><button hidden id="reset">অনুসন্ধান মুছুন</button
+        ><a id="external" hidden target="_blank" rel="noopener noreferrer"
+          >গুগল নিউজে খুঁজুন</a
+        >
       </div>
       <div id="notice" role="status"></div>
       <section id="feed" aria-label="খবর"></section>

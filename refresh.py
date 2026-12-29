@@ -31,8 +31,6 @@ def parse(xml):
         except (TypeError, ValueError):
             continue
         rows.append(row)
-        if len(rows) == 24:
-            break
     if not rows:
         raise ValueError('Missing headlines')
     return dict(at=int(time.time()*1000), rows=rows)

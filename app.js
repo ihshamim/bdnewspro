@@ -107,7 +107,7 @@ function speak(btn, title) {
   const utterance = new SpeechSynthesisUtterance(title);
   speaker = btn;
   btn.setAttribute("aria-pressed", "true");
-  utterance.lang = "bn-BD";
+  utterance.lang = query ? edition(title) : "bn-BD";
   utterance.onend = utterance.onerror = (e) => {
     if (speaker !== btn) return;
     if (e.error) toast("বাংলা কণ্ঠ চালু করা যায়নি");
@@ -141,21 +141,23 @@ function link(el, item) {
 const feed = $("#feed");
 let articles = [],
   shown = 0,
-  tick = 0,
   paused = reduced;
 function append() {
-  const end = Math.min(shown + 9, articles.length);
+  const end = Math.min(shown + 24, articles.length);
   for (; shown < end; shown++) {
     const item = articles[shown];
     const card = add(feed, "article");
+    card.dataset.rank = String(shown + 1).padStart(2, "0");
     const meta = add(card, "div", "", "meta");
-    add(meta, "strong", item.source);
+    add(meta, "strong", item.source).dir = "auto";
     add(
       meta,
       "time",
       bn(item.date, { day: "numeric", month: "short", ...time }),
     ).dateTime = item.date;
-    link(add(add(card, "h2"), "a", item.title), item);
+    const heading = add(card, "h2");
+    heading.dir = "auto";
+    link(add(heading, "a", item.title), item);
     const actions = add(card, "div", "", "actions");
     link(add(actions, "a", "পুরো খবর"), item);
     for (const [key, label] of [
@@ -172,6 +174,8 @@ function append() {
     }
   }
   $("#more").hidden = shown === articles.length;
+  $("#more").textContent =
+    "আরও খবর দেখুন (" + (articles.length - shown).toLocaleString("bn-BD") + ")";
   progress();
 }
 $("#more").onclick = () => {
@@ -179,12 +183,62 @@ $("#more").onclick = () => {
   append();
   feed.children[start].querySelector("a").focus({ preventScroll: true });
 };
+let motion;
 function headline() {
+  motion?.cancel();
+  const ticker = $("#ticker");
+  ticker.scrollLeft = 0;
+  ticker.replaceChildren();
   if (!articles.length) return;
-  const item = articles[tick++ % Math.min(5, articles.length)];
-  $("#ticker").textContent = item.title;
-  link($("#ticker"), item);
+  const track = add(ticker, "div", "", "stream");
+  const group = add(track, "div", "", "batch");
+  for (const item of articles.slice(0, 12)) {
+    const a = add(group, "a", item.title);
+    a.dir = "auto";
+    link(a, item);
+  }
+  const distance = group.getBoundingClientRect().width;
+  if (!distance) return;
+  for (let i = 0; i < Math.ceil(ticker.clientWidth / distance); i++) {
+    const clone = group.cloneNode(true);
+    clone.setAttribute("aria-hidden", "true");
+    clone.querySelectorAll("a").forEach((a) => (a.tabIndex = -1));
+    track.append(clone);
+  }
+  motion = track.animate(
+    [
+      { transform: "translateX(0)" },
+      { transform: "translateX(-" + distance + "px)" },
+    ],
+    {
+      duration: (distance / 56) * 1000,
+      iterations: Infinity,
+      easing: "linear",
+    },
+  );
+  syncMotion();
 }
+function syncMotion() {
+  const t = $("#ticker");
+  if (!motion) return;
+  if (
+    paused ||
+    document.hidden ||
+    t.matches(":focus-within") ||
+    (matchMedia("(hover:hover)").matches && t.matches(":hover"))
+  )
+    motion.pause();
+  else motion.play();
+}
+for (const ev of ["mouseenter", "mouseleave", "focusin", "focusout"])
+  $("#ticker").addEventListener(ev, () => requestAnimationFrame(syncMotion));
+document.addEventListener("visibilitychange", syncMotion);
+let resizeTimer;
+new ResizeObserver(() => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(headline, 120);
+}).observe($("#ticker"));
+document.fonts.ready.then(headline);
 function pauseIcon() {
   icon($("#pause"), paused ? "play" : "pause");
   $("#pause").setAttribute(
@@ -196,20 +250,17 @@ pauseIcon();
 $("#pause").onclick = () => {
   paused = !paused;
   pauseIcon();
+  syncMotion();
 };
-setInterval(() => {
-  if (
-    !document.hidden &&
-    !paused &&
-    !$("#strip").matches(":hover") &&
-    document.activeElement !== $("#ticker")
-  )
-    headline();
-}, 7000);
 function render(data) {
   stop();
-  articles = data.items;
-  tick = shown = 0;
+  currentData = data;
+  articles = unique(data.items);
+  if ($("#order").value === "latest")
+    articles.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  $("#total").textContent = articles.length.toLocaleString("bn-BD") + "টি খবর";
+  $("#order").hidden = !articles.length;
+  shown = 0;
   feed.replaceChildren();
   $("#strip").hidden = !articles.length;
   headline();
@@ -246,7 +297,9 @@ async function request(prefix, url, signal) {
     if (json.status !== "ok") throw Error("Feed unavailable");
     rows = json.items.map((item) => ({
       ...item,
-      pubDate: item.pubDate.replace(" ", "T") + "Z",
+      pubDate: /Z$|[+-]\d{2}:?\d{2}$/.test(item.pubDate)
+        ? item.pubDate
+        : item.pubDate.replace(" ", "T") + "Z",
     }));
   } else {
     const xml = prefix.includes("allorigins")
@@ -277,7 +330,9 @@ async function retrieve(url, signal) {
   const attempts = proxies.map(async (prefix, i) => {
     if (i) await new Promise((resolve) => setTimeout(resolve, 900 * i));
     if (signal.aborted) throw Error("Cancelled");
-    return request(prefix, url, signal);
+    const rows = await request(prefix, url, signal);
+    if (!rows.length && !query) throw Error("Empty feed");
+    return rows;
   });
   if (category === "national" && !query) {
     attempts.push(
@@ -334,7 +389,7 @@ for (const [id, label] of Object.entries(labels)) {
 }
 $("form").onsubmit = (e) => {
   e.preventDefault();
-  query = $("input").value.trim();
+  query = $("input").value.trim().normalize("NFC");
   menu(false);
   load();
 };
@@ -378,6 +433,189 @@ function fromSnapshot(data, id, term) {
   return items.length ? { at: block.at, items } : null;
 }
 
+const locales = [
+  [/\p{Script=Bengali}/u, "bn-BD"],
+  [/\p{Script=Devanagari}/u, "hi-IN"],
+  [/\p{Script=Hiragana}|\p{Script=Katakana}/u, "ja-JP"],
+  [/\p{Script=Han}/u, "zh-CN"],
+  [/\p{Script=Arabic}/u, "ar-EG"],
+  [/\p{Script=Cyrillic}/u, "ru-RU"],
+  [/\p{Script=Hangul}/u, "ko-KR"],
+  [/\p{Script=Tamil}/u, "ta-IN"],
+  [/\p{Script=Thai}/u, "th-TH"],
+  [/\p{Script=Hebrew}/u, "he-IL"],
+  [/\p{Script=Greek}/u, "el-GR"],
+  [/[ñ¿¡]/i, "es-ES"],
+  [/[ßüöä]/i, "de-DE"],
+  [/[çèêàœ]/i, "fr-FR"],
+];
+function edition(term) {
+  return (
+    $("#language").value ||
+    locales.find(([re]) => re.test(term))?.[1] ||
+    "en-US"
+  );
+}
+function searchUrl(term, locale, rss) {
+  const [lang, country] = locale.split("-");
+  const code = lang === "zh" ? locale : lang;
+  return (
+    "https://news.google.com/" +
+    (rss ? "rss/" : "") +
+    "search?q=" +
+    encodeURIComponent(term) +
+    "&hl=" +
+    code +
+    "&gl=" +
+    country +
+    "&ceid=" +
+    country +
+    ":" +
+    code
+  );
+}
+const words = [
+  "বাংলাদেশ bangladesh bangla बांग्लादेश بنغلاديش 孟加拉国 バングラデシュ",
+  "ঢাকা dhaka ढाका دكا ダッカ",
+  "চট্টগ্রাম chattogram chittagong",
+  "ভারত india भारत الهند 印度 インド",
+  "পাকিস্তান pakistan",
+  "খেলা খেলাধুলা sports",
+  "ক্রিকেট cricket क्रिकेट كريكيت",
+  "ফুটবল football soccer fútbol फुटबॉल サッカー 足球",
+  "রাজনীতি politics",
+  "নির্বাচন election",
+  "শিক্ষা education",
+  "প্রযুক্তি technology tech tecnología technologie تقنية तकनीक",
+  "চাকরি job jobs",
+  "অর্থনীতি economy اقتصاد अर्थव्यवस्था économie economía",
+  "স্বাস্থ্য health",
+  "আবহাওয়া weather",
+  "আমেরিকা যুক্তরাষ্ট্র usa america",
+  "চীন china",
+  "বিশ্ব world दुनिया عالم 世界",
+  "বিনোদন entertainment",
+  "বিজ্ঞান science",
+  "কৃষি agriculture",
+  "অপরাধ crime",
+  "ব্যবসা business",
+  "সোনা স্বর্ণ gold",
+  "দাম price",
+  "গাজা gaza",
+  "ইরান iran",
+  "বিশ্বকাপ worldcup",
+  "ইংল্যান্ড england",
+  "আর্জেন্টিনা argentina",
+  "ব্রাজিল brazil",
+  "মেসি messi",
+  "রোনালদো ronaldo",
+  "বিশ্ববিদ্যালয় university",
+  "সরকার government",
+];
+function fold(s) {
+  return s
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u200b-\u200f]/g, "")
+    .replace(/[০-৯]/g, (c) => String(c.charCodeAt(0) - 2534));
+}
+const groups = words.map((row) => fold(row).split(" "));
+function localMatches(data, term) {
+  const tokens = fold(term).match(/[\p{L}\p{M}\p{N}]+/gu) || [];
+  if (!tokens.length) return [];
+  const sets = tokens.map((t) => groups.find((g) => g.includes(t)) || [t]);
+  return normalize(
+    Object.values(data)
+      .flatMap((b) => b.rows || [])
+      .filter((row) => {
+        const title = fold(row.title);
+        return sets.every((set) =>
+          set.some((w) =>
+            /^[a-z0-9]+$/.test(w)
+              ? title.split(/[^a-z0-9]+/).includes(w)
+              : title.includes(w),
+          ),
+        );
+      }),
+  ).sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+}
+function unique(items) {
+  const seen = new Set();
+  return items.filter((item) => {
+    const key = fold(item.title).replace(/[^\p{L}\p{M}\p{N}]/gu, "");
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+async function searchNews(term, controller) {
+  const locale = edition(term);
+  const external = $("#external");
+  external.href = searchUrl(term, locale, false);
+  external.hidden = false;
+  $("#reset").hidden = false;
+  const local = getSnapshot().then((data) => localMatches(data, term));
+  const deadline = setTimeout(() => controller.abort(), 11000);
+  let remote = [],
+    matches = [],
+    complete = false;
+  const done = () => active !== controller;
+  const show = () => {
+    if (done()) return;
+    const combined = unique([...remote, ...matches]);
+    if (combined.length) {
+      render({ items: combined, at: Date.now() });
+      $("#stamp").textContent = remote.length ? "অনুসন্ধানের ফল" : "সংরক্ষিত খবর";
+    }
+  };
+  try {
+    const online = retrieve(searchUrl(term, locale, true), controller.signal)
+      .then((items) => {
+        remote = items;
+        complete = true;
+        show();
+      })
+      .catch(() => {});
+    await Promise.all([
+      online,
+      local.then((items) => {
+        matches = items;
+        if (matches.length) show();
+      }),
+    ]);
+    if (done()) return;
+
+    if (!articles.length) feed.replaceChildren();
+    notice.textContent = articles.length
+      ? complete
+        ? ""
+        : "সংরক্ষিত শিরোনাম থেকে ফল দেখানো হচ্ছে।"
+      : complete
+        ? "কোনো মিল পাওয়া যায়নি। অন্য শব্দ দিয়ে খুঁজুন।"
+        : "লাইভ অনুসন্ধান পাওয়া যাচ্ছে না। সরাসরি গুগল নিউজে খুঁজতে পারেন।";
+    if (!complete)
+      add(notice, "button", "আবার চেষ্টা করুন").onclick = () => load(true);
+  } finally {
+    clearTimeout(deadline);
+    controller.abort();
+    if (!done()) feed.setAttribute("aria-busy", "false");
+  }
+}
+$("#reset").onclick = () => {
+  query = $("input").value = "";
+  load();
+};
+$("input").addEventListener("search", () => {
+  if (!$("input").value && query) $("#reset").click();
+});
+$("#language").onchange = () => {
+  if (query && $("input").value.trim() === query) load();
+};
+$("#order").onchange = () => {
+  if (articles.length) render(currentData);
+};
+let currentData;
+
 async function load(force = false) {
   active?.abort();
   const controller = (active = new AbortController());
@@ -389,13 +627,12 @@ async function load(force = false) {
   const title = query ? "অনুসন্ধান “" + query + "”" : labels[category];
   $("h1").textContent = title;
   document.title = title + " | বিডি নিউজ প্রো";
-  const url = query
-    ? "https://news.google.com/rss/search?q=" +
-      encodeURIComponent(query) +
-      "&hl=bn&gl=BD&ceid=BD:bn"
-    : new URL(categoryUrls[category]).href;
+  $("#external").hidden = $("#reset").hidden = true;
+  $("#total").textContent = "";
+  $("#order").hidden = true;
+  const url = new URL(categoryUrls[category]).href;
   feed.setAttribute("aria-busy", "false");
-  const key = "bdnp:v2:" + category;
+  const key = "bdnp:v4:" + category;
   let cache;
   try {
     if (!query) cache = JSON.parse(localStorage.getItem(key));
@@ -413,11 +650,18 @@ async function load(force = false) {
   }
   feed.setAttribute("aria-busy", "true");
   notice.textContent = articles.length ? "নতুন খবর খোঁজা হচ্ছে…" : "খবর লোড হচ্ছে…";
+  if (query) return searchNews(query, controller);
+  if (force) snapshot = null;
   const saved = getSnapshot();
-  if (!query && !force) {
+  if (!query) {
     const data = fromSnapshot(await saved, category, "");
     if (active !== controller) return;
-    if (data && (!articles.length || data.at > cache.at)) {
+    if (
+      data &&
+      (!articles.length ||
+        data.at > cache.at ||
+        (data.at === cache.at && data.items.length > articles.length))
+    ) {
       render(data);
       if (Date.now() - data.at < 5400000) {
         notice.textContent = "";
@@ -434,7 +678,7 @@ async function load(force = false) {
   try {
     const items = await retrieve(url, controller.signal);
     if (active !== controller) return;
-    const data = { items, at: Date.now() };
+    const data = { items: unique([...items, ...articles]), at: Date.now() };
     render(data);
     notice.textContent = items.length
       ? ""
