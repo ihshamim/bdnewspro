@@ -13,7 +13,7 @@ jobs:
   headlines:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 9
     steps:
       - uses: actions/checkout@v4
       - name: Update the separate feed branch
@@ -23,16 +23,22 @@ jobs:
             git fetch origin refs/heads/news-cache
             git worktree add --detach ../feed FETCH_HEAD
             cp ../feed/news.json news.json
+            if [ -d ../feed/feeds ]; then cp -r ../feed/feeds ./feeds; fi
           else
             git worktree add --detach ../feed HEAD
             git -C ../feed switch --orphan news-cache
           fi
           python3 refresh.py
           cp news.json ../feed/news.json
+          if [ -d feeds ]; then
+            mkdir -p ../feed/feeds
+            rsync -a --delete feeds/ ../feed/feeds/
+          fi
           cd ../feed
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add news.json
+          if [ -d feeds ]; then git add -A feeds; fi
           git diff --cached --quiet && exit 0
           git commit -m 'Refresh Bengali news links'
           git push origin HEAD:refs/heads/news-cache
